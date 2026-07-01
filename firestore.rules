@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function myRole() {
+      return get(/databases/$(database)/documents/roles/$(request.auth.uid)).data;
+    }
+    function isAdmin() {
+      return isSignedIn() && myRole().role == 'admin';
+    }
+
+    // Each user manages only their own role document. Admin role is gated client-side
+    // by an invite code (see SETUP_FIREBASE.md) — fine for a trusted classroom setting.
+    match /roles/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Game configuration and status — admin only.
+    match /game/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Round state (prices revealed, results) — admin only writes; everyone signed in can read.
+    match /rounds/{roundId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Team price submissions — a team member may only write submissions tagged with
+    // their own team.
+    match /submissions/{subId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.resource.data.teamId == myRole().teamId;
+    }
+  }
+}
